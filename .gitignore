@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+/captures
+.externalNativeBuild
+.cxx
+build/
+
+# Релизные сборки и ключи
+*.apk
+*.aab
+*.jks
+*.keystore
+.env
