@@ -3,6 +3,7 @@ package org.lynway.wms.feature.details
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,8 +20,13 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -45,8 +51,16 @@ import org.lynway.wms.core.network.ResolveManufacturerRequestDto
 import org.lynway.wms.core.network.UpdateItemRequestDto
 import org.lynway.wms.core.ui.components.AppButton
 import org.lynway.wms.core.ui.components.ScanTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ItemFormScreen(
     container: AppContainer,
@@ -71,6 +85,37 @@ fun ItemFormScreen(
     var isSaving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    var tags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var tagInput by remember { mutableStateOf("") }
+    var isTagFocused by remember { mutableStateOf(false) }
+    var tagSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    val tagBringIntoView = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(tagSuggestions, isTagFocused) {
+        if (isTagFocused || tagSuggestions.isNotEmpty()) {
+            delay(150) // ждём открытия клавиатуры
+            tagBringIntoView.bringIntoView()
+        }
+    }
+
+    fun normalizeTagKey(s: String): String =
+        s.trim().removePrefix("#").trim().lowercase().replace('ё', 'е')
+
+    fun addTag(raw: String) {
+        val clean = raw.trim().removePrefix("#").trim()
+        if (clean.isEmpty()) return
+
+        val matchedExisting = tagSuggestions.firstOrNull {
+            normalizeTagKey(it) == normalizeTagKey(clean)
+        }
+        val finalTag = matchedExisting ?: clean.lowercase()
+
+        if (tags.none { normalizeTagKey(it) == normalizeTagKey(finalTag) }) {
+            tags = tags + finalTag
+        }
+        tagInput = ""
+    }
+
     LaunchedEffect(baseItemId) {
         if (baseItemId != null && baseItemId > 0) {
             runCatching { container.api.getItemDetails(baseItemId).data }
@@ -78,6 +123,7 @@ fun ItemFormScreen(
                     name = orig.name
                     sku = orig.sku.orEmpty()
                     barcode = orig.barcode.orEmpty()
+                    tags = orig.tags
                     if (orig.manufacturerId != null && !orig.manufacturerName.isNullOrBlank()) {
                         selectedMfg = ManufacturerDto(orig.manufacturerId, orig.manufacturerName)
                         mfgQuery = orig.manufacturerName
@@ -96,6 +142,22 @@ fun ItemFormScreen(
         runCatching { container.api.suggestManufacturers(q).data }
             .onSuccess { mfgSuggestions = it }
     }
+
+    LaunchedEffect(tagInput, tags) {
+        val q = tagInput.trim().removePrefix("#").trim()
+        if (q.isEmpty()) {
+            tagSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(200)
+        runCatching { container.api.suggestTags(q, limit = 12).data }
+            .onSuccess { list ->
+                tagSuggestions = list.filter { sug ->
+                    tags.none { normalizeTagKey(it) == normalizeTagKey(sug) }
+                }
+            }
+    }
+
 
     LaunchedEffect(scannedCode) {
         if (!scannedCode.isNullOrBlank()) {
@@ -145,6 +207,7 @@ fun ItemFormScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -235,6 +298,76 @@ fun ItemFormScreen(
                 label = "Штрихкод",
                 onScanClick = onOpenScanner
             )
+            Text(
+                text = "Теги",
+                style = MaterialTheme.typography.titleSmall
+            )
+
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    tags.forEach { tag ->
+                        InputChip(
+                            selected = true,
+                            onClick = { tags = tags.filterNot { it == tag } },
+                            label = { Text(tag) },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Удалить тег",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(tagBringIntoView),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = tagInput,
+                    onValueChange = { tagInput = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isTagFocused = it.isFocused },
+                    singleLine = true,
+                    label = { Text("Добавить тег") },
+                    placeholder = { Text("Например: хрупкое, крепеж") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { addTag(tagInput) }),
+                    trailingIcon = {
+                        if (tagInput.trim().isNotBlank()) {
+                            IconButton(onClick = { addTag(tagInput) }) {
+                                Icon(Icons.Default.Add, contentDescription = "Добавить тег")
+                            }
+                        }
+                    }
+                )
+
+                if (tagSuggestions.isNotEmpty()) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        FlowRow(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            tagSuggestions.forEach { sug ->
+                                AssistChip(
+                                    onClick = { addTag(sug) },
+                                    label = { Text("#$sug") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -264,7 +397,8 @@ fun ItemFormScreen(
                                         name = name.trim(),
                                         manufacturerId = finalMfgId,
                                         sku = sku.trim().ifBlank { null },
-                                        barcode = barcode.trim().ifBlank { null }
+                                        barcode = barcode.trim().ifBlank { null },
+                                        tags = tags
                                     )
                                 ).data.id
                             } else {
@@ -275,7 +409,8 @@ fun ItemFormScreen(
                                         name = name.trim(),
                                         manufacturerId = finalMfgId,
                                         sku = sku.trim().ifBlank { null },
-                                        barcode = barcode.trim().ifBlank { null }
+                                        barcode = barcode.trim().ifBlank { null },
+                                        tags = tags
                                     )
                                 ).data.item.id
                             }

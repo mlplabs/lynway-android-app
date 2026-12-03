@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -35,6 +36,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,6 +61,8 @@ import org.lynway.wms.core.ui.components.ScanTextField
 import org.lynway.wms.domain.home.EntityType
 import org.lynway.wms.domain.home.FeedEntry
 import retrofit2.HttpException
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.navigationBarsPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,12 +208,32 @@ fun HomeScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             Column(
+                modifier = Modifier.navigationBarsPadding(),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (fabExpanded) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Новый контейнер", modifier = Modifier.padding(end = 8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shadowElevation = 2.dp
+                        ) {
+                            Text(
+                                text = "Новый контейнер",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .clickable {
+                                        fabExpanded = false
+                                        newContainerName = ""
+                                        showCreateContainerDialog = true
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                         SmallFloatingActionButton(onClick = {
                             fabExpanded = false
                             newContainerName = ""
@@ -218,8 +242,26 @@ fun HomeScreen(
                             Icon(Icons.Default.Inventory2, contentDescription = null)
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Приемка товара", modifier = Modifier.padding(end = 8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shadowElevation = 2.dp
+                        ) {
+                            Text(
+                                text = "Приемка товара",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .clickable {
+                                        fabExpanded = false
+                                        onQuickReceive()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                         SmallFloatingActionButton(onClick = {
                             fabExpanded = false
                             onQuickReceive()
@@ -248,6 +290,7 @@ fun HomeScreen(
                 }
             }
         }
+
     ) { padding ->
         Column(
             modifier = Modifier
@@ -258,7 +301,7 @@ fun HomeScreen(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             label = "Поиск товара или скан ШК",
-            placeholder = "Название, артикул или штрихкод",
+            placeholder = "Название, артикул, штрихкод или тег",
             onScanClick = {
                 scanningForNewContainer = false
                 onOpenScanner()
@@ -304,8 +347,12 @@ fun HomeScreen(
                                     }
                                 }
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(item.name, style = MaterialTheme.typography.titleMedium)
+
                                 val sub = listOfNotNull(item.manufacturerName, item.sku, item.barcode)
                                     .filter { it.isNotBlank() }
                                     .joinToString(" • ")
@@ -313,7 +360,27 @@ fun HomeScreen(
                                     Text(
                                         text = sub,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (item.tags.isNotEmpty()) {
+                                    val qNorm = searchQuery.trim().removePrefix("#").lowercase().replace('ё', 'е')
+                                    val orderedTags = if (qNorm.isNotEmpty()) {
+                                        item.tags.sortedByDescending { tag ->
+                                            tag.lowercase().replace('ё', 'е').contains(qNorm)
+                                        }
+                                    } else {
+                                        item.tags
+                                    }
+                                    Text(
+                                        text = orderedTags.joinToString("  ") { "#$it" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

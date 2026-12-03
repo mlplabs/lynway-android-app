@@ -77,7 +77,8 @@ data class ItemSuggestDto(
     val name: String,
     @SerialName("manufacturer_name") val manufacturerName: String? = null,
     val sku: String? = null,
-    val barcode: String? = null
+    val barcode: String? = null,
+    val tags: List<String> = emptyList()
 )
 
 @Serializable
@@ -102,6 +103,7 @@ data class ItemDetailsDto(
     @SerialName("manufacturer_name") val manufacturerName: String? = null,
     val sku: String? = null,
     val barcode: String? = null,
+    val tags: List<String> = emptyList(),
     @SerialName("total_available") val totalAvailable: Int = 0,
     val locations: List<ItemStockLocationDto> = emptyList(),
     val images: List<ItemImageDto> = emptyList()
@@ -272,7 +274,8 @@ data class ResolveItemRequestDto(
     val name: String,
     @SerialName("manufacturer_id") val manufacturerId: Int? = null,
     val sku: String? = null,
-    val barcode: String? = null
+    val barcode: String? = null,
+    val tags: List<String> = emptyList()
 )
 
 @Serializable
@@ -298,7 +301,8 @@ data class UpdateItemRequestDto(
     val name: String,
     @SerialName("manufacturer_id") val manufacturerId: Int? = null,
     val sku: String? = null,
-    val barcode: String? = null
+    val barcode: String? = null,
+    val tags: List<String> = emptyList()
 )
 
 @Serializable
@@ -424,4 +428,10 @@ interface WmsApi {
         @Path("id") id: Int,
         @Path("imageId") imageId: Int
     ): retrofit2.Response<Unit>
+
+    @GET("api/v1/items/tags/suggest")
+    suspend fun suggestTags(
+        @Query("q") query: String = "",
+        @Query("l") limit: Int = 15
+    ): ApiResponse<List<String>>
 }

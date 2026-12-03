@@ -92,11 +92,14 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.ui.input.pointer.pointerInput
 import org.lynway.wms.core.ui.components.AppButton
 
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ItemDetailsScreen(
     itemId: Int,
@@ -236,7 +239,19 @@ fun ItemDetailsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
+                if (itm.tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itm.tags.forEach { tag ->
+                            SuggestionChip(
+                                onClick = { /* при желании можно прокинуть коллбэк поиска по тегу */ },
+                                label = { Text("#$tag", style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                }
                 // Галерея изображений товара (до 5 шт.)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
