@@ -301,7 +301,7 @@ fun HomeScreen(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             label = "Поиск товара или скан ШК",
-            placeholder = "Название, артикул, штрихкод или тег",
+            placeholder = "Название, SKU, штрихкод или тег",
             onScanClick = {
                 scanningForNewContainer = false
                 onOpenScanner()

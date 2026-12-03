@@ -75,6 +75,7 @@ data class CellDto(
 data class ItemSuggestDto(
     val id: Int,
     val name: String,
+    @SerialName("manufacturer_id") val manufacturerId: Int? = null,
     @SerialName("manufacturer_name") val manufacturerName: String? = null,
     val sku: String? = null,
     val barcode: String? = null,

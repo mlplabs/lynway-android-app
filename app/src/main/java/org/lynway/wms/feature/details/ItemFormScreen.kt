@@ -59,6 +59,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import org.lynway.wms.core.network.ItemSuggestDto
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -90,6 +91,38 @@ fun ItemFormScreen(
     var isTagFocused by remember { mutableStateOf(false) }
     var tagSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val tagBringIntoView = remember { BringIntoViewRequester() }
+    var resolvedBaseId by remember(baseItemId) { mutableStateOf(baseItemId) }
+    var selectedBaseName by remember { mutableStateOf<String?>(null) }
+    var nameSuggestions by remember { mutableStateOf<List<ItemSuggestDto>>(emptyList()) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+
+    fun applyExistingItem(
+        id: Int,
+        itemName: String,
+        mfgId: Int?,
+        mfgName: String?,
+        itemSku: String?,
+        itemBarcode: String?,
+        itemTags: List<String>,
+        hint: String
+    ) {
+        resolvedBaseId = id
+        selectedBaseName = itemName
+        name = itemName
+        sku = itemSku.orEmpty()
+        barcode = itemBarcode.orEmpty()
+        tags = itemTags
+        if (mfgId != null && !mfgName.isNullOrBlank()) {
+            selectedMfg = ManufacturerDto(mfgId, mfgName)
+            mfgQuery = mfgName
+        } else {
+            selectedMfg = null
+            mfgQuery = ""
+        }
+        mfgSuggestions = emptyList()
+        nameSuggestions = emptyList()
+        infoMessage = hint
+    }
 
     LaunchedEffect(tagSuggestions, isTagFocused) {
         if (isTagFocused || tagSuggestions.isNotEmpty()) {
@@ -120,17 +153,33 @@ fun ItemFormScreen(
         if (baseItemId != null && baseItemId > 0) {
             runCatching { container.api.getItemDetails(baseItemId).data }
                 .onSuccess { orig ->
-                    name = orig.name
-                    sku = orig.sku.orEmpty()
-                    barcode = orig.barcode.orEmpty()
-                    tags = orig.tags
-                    if (orig.manufacturerId != null && !orig.manufacturerName.isNullOrBlank()) {
-                        selectedMfg = ManufacturerDto(orig.manufacturerId, orig.manufacturerName)
-                        mfgQuery = orig.manufacturerName
-                    }
+                    applyExistingItem(
+                        id = orig.id,
+                        itemName = orig.name,
+                        mfgId = orig.manufacturerId,
+                        mfgName = orig.manufacturerName,
+                        itemSku = orig.sku,
+                        itemBarcode = orig.barcode,
+                        itemTags = orig.tags,
+                        hint = if (isEdit) "" else "Базовый товар #${orig.id}. При изменении ключевых полей будет создан клон."
+                    )
+                    if (isEdit) infoMessage = null
                 }
         }
     }
+
+    LaunchedEffect(name, selectedBaseName, isEdit) {
+        if (isEdit) return@LaunchedEffect
+        val q = name.trim()
+        if (q.length < 2 || selectedBaseName == q) {
+            nameSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250)
+        runCatching { container.api.suggestItems(q, limit = 8).data }
+            .onSuccess { nameSuggestions = it }
+    }
+
 
     LaunchedEffect(mfgQuery, selectedMfg) {
         val q = mfgQuery.trim()
@@ -160,11 +209,48 @@ fun ItemFormScreen(
 
 
     LaunchedEffect(scannedCode) {
-        if (!scannedCode.isNullOrBlank()) {
-            barcode = scannedCode
-            onConsumeScannedCode()
+        val code = scannedCode?.trim()
+        if (code.isNullOrEmpty()) return@LaunchedEffect
+
+        onConsumeScannedCode()
+
+        if (isEdit) {
+            barcode = code
+            return@LaunchedEffect
+        }
+
+        scope.launch {
+            error = null
+            infoMessage = null
+            runCatching { container.api.scanCode(code).data }
+                .onSuccess { res ->
+                    val found = if (res.type.equals("ITEM", ignoreCase = true)) {
+                        res.item ?: res.items.firstOrNull()
+                    } else null
+
+                    if (found != null) {
+                        applyExistingItem(
+                            id = found.id,
+                            itemName = found.name,
+                            mfgId = found.manufacturerId,
+                            mfgName = found.manufacturerName,
+                            itemSku = found.sku,
+                            itemBarcode = found.barcode ?: code,
+                            itemTags = found.tags,
+                            hint = "Найден товар #${found.id}. Без изменений — откроется он; с изменениями — создастся копия."
+                        )
+                    } else {
+                        barcode = code
+                    }
+                }
+                .onFailure {
+                    // 404 или не найден — просто подставляем ШК для нового товара
+                    barcode = code
+                }
         }
     }
+
+
 
     fun resolveOrCreateMfg(mfgName: String) {
         scope.launch {
@@ -214,10 +300,75 @@ fun ItemFormScreen(
         ) {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = {
+                    name = it
+                    if (selectedBaseName != it.trim()) {
+                        selectedBaseName = null
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Наименование *") }
+                label = {
+                    Text(
+                        if (resolvedBaseId != null && !isEdit) "Наименование * (база #$resolvedBaseId)"
+                        else "Наименование *"
+                    )
+                },
+                trailingIcon = {
+                    if (resolvedBaseId != null && !isEdit) {
+                        IconButton(onClick = {
+                            resolvedBaseId = null
+                            selectedBaseName = null
+                            infoMessage = "Сброшена привязка к базовому товару — будет создан новый"
+                        }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Отвязать от базового товара")
+                        }
+                    }
+                }
             )
+
+            if (!isEdit && nameSuggestions.isNotEmpty()) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Text(
+                            text = "Похожие товары в базе:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                        nameSuggestions.forEach { sug ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        applyExistingItem(
+                                            id = sug.id,
+                                            itemName = sug.name,
+                                            mfgId = sug.manufacturerId,
+                                            mfgName = sug.manufacturerName,
+                                            itemSku = sug.sku,
+                                            itemBarcode = sug.barcode,
+                                            itemTags = sug.tags,
+                                            hint = "Выбран товар #${sug.id}. Без изменений — откроется он; с изменениями — создастся копия."
+                                        )
+                                    }
+                                    .padding(8.dp)
+                            ) {
+                                Text(sug.name, style = MaterialTheme.typography.bodyMedium)
+                                val sub = listOfNotNull(sug.manufacturerName, sug.sku, sug.barcode)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" • ")
+                                if (sub.isNotBlank()) {
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = mfgQuery,
@@ -369,6 +520,14 @@ fun ItemFormScreen(
                 }
             }
 
+            infoMessage?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -405,7 +564,7 @@ fun ItemFormScreen(
                                 // Создание нового или клонирование товара (POST resolve)
                                 container.api.resolveItem(
                                     ResolveItemRequestDto(
-                                        baseId = baseItemId,
+                                        baseId = resolvedBaseId,
                                         name = name.trim(),
                                         manufacturerId = finalMfgId,
                                         sku = sku.trim().ifBlank { null },
@@ -425,7 +584,13 @@ fun ItemFormScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = name.isNotBlank() && !isSaving
             ) {
-                Text(if (isSaving) "Сохранение..." else "Сохранить")
+                Text(
+                    when {
+                        isSaving -> "Сохранение..."
+                        isEdit -> "Сохранить"
+                        else -> "К товару"
+                    }
+                )
             }
 
         }
