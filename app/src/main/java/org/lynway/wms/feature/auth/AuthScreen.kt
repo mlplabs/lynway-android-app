@@ -1,50 +1,26 @@
 package org.lynway.wms.feature.auth
 
-import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.lynway.wms.core.di.AppContainer
-import org.lynway.wms.core.network.LoginRequestDto
 import org.lynway.wms.core.network.SystemInfoDto
 import org.lynway.wms.core.ui.components.AppButton
 import org.lynway.wms.core.ui.components.ScanTextField
 
-@OptIn(ExperimentalMaterial3Api::class)
+// 1. Связка с ViewModel (вызывается из NavHost без изменений)
 @Composable
 fun AuthScreen(
     container: AppContainer,
@@ -52,66 +28,43 @@ fun AuthScreen(
     onConsumeScannedCode: () -> Unit,
     onOpenScanner: (target: String) -> Unit,
     onOpenSettings: () -> Unit,
-    onLoginSuccess: () -> Unit
+    onLoginSuccess: () -> Unit,
+    viewModel: AuthViewModel = viewModel(factory = AuthViewModel.provideFactory(container))
 ) {
-    val scope = rememberCoroutineScope()
-    val profiles by container.preferences.profilesFlow.collectAsState(initial = emptyList())
-    val connection by container.preferences.connectionFlow.collectAsState(initial = null)
-
-    var systemInfo by remember { mutableStateOf<SystemInfoDto?>(null) }
-    var loginInput by remember { mutableStateOf("") }
-    var passwordInput by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    suspend fun loadServerInfo() {
-        isLoading = true
-        errorMessage = null
-        runCatching { container.api.getSystemInfo().data }
-            .onSuccess { info ->
-                systemInfo = info
-                if (info.instanceName.isNotBlank()) {
-                    val currentUrl = container.preferences.getConnectionSync().serverUrl
-                    container.preferences.saveServerConfig(currentUrl, info.instanceName, info.audience)
-                }
-            }
-            .onFailure { e ->
-                systemInfo = null
-                errorMessage = e.message ?: "Ошибка подключения к серверу"
-            }
-        isLoading = false
-    }
-
-    LaunchedEffect(connection?.activeProfileId, connection?.serverUrl) {
-        if (!connection?.serverUrl.isNullOrBlank()) {
-            loadServerInfo()
-        } else {
-            systemInfo = null
-        }
-    }
-
     LaunchedEffect(scannedCode) {
         if (!scannedCode.isNullOrBlank()) {
-            if (scannedCode.startsWith("wms://connect")) {
-                val uri = Uri.parse(scannedCode)
-                val url = uri.getQueryParameter("url").orEmpty()
-                val name = uri.getQueryParameter("name").orEmpty()
-                val aud = uri.getQueryParameter("aud").orEmpty()
-                if (url.isNotBlank()) {
-                    container.preferences.saveServerConfig(url, name, aud)
-                    loadServerInfo()
-                }
-            } else {
-                loginInput = scannedCode
-            }
+            viewModel.onBarcodeScanned(scannedCode)
             onConsumeScannedCode()
         }
     }
 
+    LaunchedEffect(viewModel.isLoginSuccess) {
+        if (viewModel.isLoginSuccess) {
+            onLoginSuccess()
+        }
+    }
+
+    AuthContent(
+        state = viewModel.uiState,
+        onEvent = viewModel::onEvent,
+        onOpenScanner = onOpenScanner,
+        onOpenSettings = onOpenSettings
+    )
+}
+
+// 2. Чистый UI (Stateless)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuthContent(
+    state: AuthUiState,
+    onEvent: (AuthEvent) -> Unit,
+    onOpenScanner: (target: String) -> Unit,
+    onOpenSettings: () -> Unit
+) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(connection?.instanceName?.ifBlank { "Подключение" } ?: "Подключение") },
+                title = { Text(state.connection?.instanceName?.ifBlank { "Подключение" } ?: "Подключение") },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Настройки")
@@ -127,22 +80,17 @@ fun AuthScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Быстрый переключатель сохранённых инстансов (если их больше одного)
-            if (profiles.size > 1) {
+            if (state.profiles.size > 1) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    profiles.forEach { profile ->
+                    state.profiles.forEach { profile ->
                         FilterChip(
-                            selected = profile.id == connection?.activeProfileId,
-                            onClick = {
-                                scope.launch {
-                                    container.preferences.selectProfile(profile.id)
-                                }
-                            },
+                            selected = profile.id == state.connection?.activeProfileId,
+                            onClick = { onEvent(AuthEvent.SelectProfile(profile.id)) },
                             label = { Text(profile.instanceName.ifBlank { profile.serverUrl }) }
                         )
                     }
@@ -151,13 +99,14 @@ fun AuthScreen(
 
             AppButton(
                 onClick = { onOpenScanner("connect") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
             ) {
                 Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                Text("Сканировать QR настройки", modifier = Modifier.padding(start = 8.dp))
+                //Text("Сканировать QR настройки", modifier = Modifier.padding(start = 8.dp))
             }
 
-            if (connection?.serverUrl.isNullOrBlank()) {
+            if (state.connection?.serverUrl.isNullOrBlank()) {
                 Text(
                     text = "Отсканируйте QR-код подключения из админки или укажите URL сервера в настройках.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -165,31 +114,26 @@ fun AuthScreen(
                 )
             } else {
                 Text(
-                    text = "Сервер: ${connection?.serverUrl}",
+                    text = "Сервер: ${state.connection.serverUrl}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            if (isLoading) {
+            if (state.isLoading) {
                 CircularProgressIndicator()
             }
 
-            errorMessage?.let {
+            state.errorMessage?.let {
                 Text(text = it, color = MaterialTheme.colorScheme.error)
             }
 
-            systemInfo?.let { info ->
+            state.systemInfo?.let { info ->
                 Spacer(modifier = Modifier.height(8.dp))
                 when (info.authMode) {
                     "none" -> {
                         AppButton(
-                            onClick = {
-                                scope.launch {
-                                    container.preferences.saveSession("anonymous", "Оператор")
-                                    onLoginSuccess()
-                                }
-                            },
+                            onClick = { onEvent(AuthEvent.LoginAnonymous) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Войти без авторизации")
@@ -198,16 +142,16 @@ fun AuthScreen(
 
                     else -> {
                         ScanTextField(
-                            value = loginInput,
-                            onValueChange = { loginInput = it },
+                            value = state.loginInput,
+                            onValueChange = { onEvent(AuthEvent.LoginChanged(it)) },
                             label = "Логин или бейдж",
                             onScanClick = { onOpenScanner("login") }
                         )
 
                         if (info.requirePassword) {
                             OutlinedTextField(
-                                value = passwordInput,
-                                onValueChange = { passwordInput = it },
+                                value = state.passwordInput,
+                                onValueChange = { onEvent(AuthEvent.PasswordChanged(it)) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text("Пароль") },
@@ -216,30 +160,9 @@ fun AuthScreen(
                         }
 
                         AppButton(
-                            onClick = {
-                                scope.launch {
-                                    isLoading = true
-                                    errorMessage = null
-                                    runCatching {
-                                        container.api.login(
-                                            LoginRequestDto(
-                                                login = loginInput.trim(),
-                                                password = passwordInput.takeIf { info.requirePassword }
-                                            )
-                                        ).data
-                                    }.onSuccess { resp ->
-                                        container.preferences.saveSession(
-                                            resp.token,resp.userName.ifBlank { loginInput.trim() }
-                                        )
-                                        onLoginSuccess()
-                                    }.onFailure { e ->
-                                        errorMessage = e.message ?: "Ошибка входа"
-                                    }
-                                    isLoading = false
-                                }
-                            },
+                            onClick = { onEvent(AuthEvent.SubmitLogin) },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = loginInput.isNotBlank() && (!info.requirePassword || passwordInput.isNotBlank())
+                            enabled = state.loginInput.isNotBlank() && (!info.requirePassword || state.passwordInput.isNotBlank())
                         ) {
                             Text("Войти")
                         }
@@ -248,4 +171,58 @@ fun AuthScreen(
             }
         }
     }
+}
+
+// 3. Превью 1: Первый запуск (сервер еще не настроен)
+@Preview(showBackground = true)
+@Composable
+private fun AuthInitialPreview() {
+    AuthContent(
+        state = AuthUiState(),
+        onEvent = {},
+        onOpenScanner = {},
+        onOpenSettings = {}
+    )
+}
+
+// 4. Превью 2: Сервер подключен, показана форма входа с логином и паролем
+@Preview(showBackground = false)
+@Composable
+private fun AuthLoginFormPreview() {
+    AuthContent(
+        state = AuthUiState(
+            systemInfo = SystemInfoDto(
+                instanceName = "Склад №1",
+                authMode = "password",
+                requirePassword = true,
+                audience = ""
+            ),
+            loginInput = "operator_01",
+            passwordInput = "123456"
+        ),
+        onEvent = {},
+        onOpenScanner = {},
+        onOpenSettings = {}
+    )
+}
+
+// 4. Превью 2: Сервер подключен, показана форма входа с логином и паролем
+@Preview(showBackground = false)
+@Composable
+private fun AuthLoginOnlyFormPreview() {
+    AuthContent(
+        state = AuthUiState(
+            systemInfo = SystemInfoDto(
+                instanceName = "Склад №1",
+                authMode = "password",
+                requirePassword = false,
+                audience = ""
+            ),
+            loginInput = "operator_01",
+            passwordInput = "123456"
+        ),
+        onEvent = {},
+        onOpenScanner = {},
+        onOpenSettings = {}
+    )
 }

@@ -17,7 +17,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -60,6 +59,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import org.lynway.wms.core.network.ItemSuggestDto
+
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -131,24 +131,6 @@ fun ItemFormScreen(
         }
     }
 
-    fun normalizeTagKey(s: String): String =
-        s.trim().removePrefix("#").trim().lowercase().replace('ё', 'е')
-
-    fun addTag(raw: String) {
-        val clean = raw.trim().removePrefix("#").trim()
-        if (clean.isEmpty()) return
-
-        val matchedExisting = tagSuggestions.firstOrNull {
-            normalizeTagKey(it) == normalizeTagKey(clean)
-        }
-        val finalTag = matchedExisting ?: clean.lowercase()
-
-        if (tags.none { normalizeTagKey(it) == normalizeTagKey(finalTag) }) {
-            tags = tags + finalTag
-        }
-        tagInput = ""
-    }
-
     LaunchedEffect(baseItemId) {
         if (baseItemId != null && baseItemId > 0) {
             runCatching { container.api.getItemDetails(baseItemId).data }
@@ -191,6 +173,9 @@ fun ItemFormScreen(
         runCatching { container.api.suggestManufacturers(q).data }
             .onSuccess { mfgSuggestions = it }
     }
+
+    fun normalizeTagKey(s: String): String =
+        s.trim().removePrefix("#").trim().lowercase().replace('ё', 'е')
 
     LaunchedEffect(tagInput, tags) {
         val q = tagInput.trim().removePrefix("#").trim()
@@ -251,6 +236,21 @@ fun ItemFormScreen(
     }
 
 
+
+    fun addTag(raw: String) {
+        val clean = raw.trim().removePrefix("#").trim()
+        if (clean.isEmpty()) return
+
+        val matchedExisting = tagSuggestions.firstOrNull {
+            normalizeTagKey(it) == normalizeTagKey(clean)
+        }
+        val finalTag = matchedExisting ?: clean.lowercase()
+
+        if (tags.none { normalizeTagKey(it) == normalizeTagKey(finalTag) }) {
+            tags = tags + finalTag
+        }
+        tagInput = ""
+    }
 
     fun resolveOrCreateMfg(mfgName: String) {
         scope.launch {

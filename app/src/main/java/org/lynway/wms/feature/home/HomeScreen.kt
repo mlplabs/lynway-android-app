@@ -63,6 +63,7 @@ import org.lynway.wms.domain.home.FeedEntry
 import retrofit2.HttpException
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.Color
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -280,7 +281,7 @@ fun HomeScreen(
                             if (fabExpanded) Icons.Default.Close else Icons.Default.Add,
                             contentDescription = "Действия"
                         )
-                    }
+                     }
                     FloatingActionButton(onClick = {
                         scanningForNewContainer = false
                         onOpenScanner()
