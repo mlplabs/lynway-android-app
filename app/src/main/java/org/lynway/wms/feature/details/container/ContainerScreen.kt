@@ -1,4 +1,4 @@
-package org.lynway.wms.feature.details
+package org.lynway.wms.feature.details.container
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,25 +25,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.lynway.wms.core.di.AppContainer
-import org.lynway.wms.core.network.ContainerDetailsDto
-import org.lynway.wms.core.network.DispatchContainerRequestDto
-import org.lynway.wms.core.network.LocationDto
-import org.lynway.wms.core.network.MoveContainerRequestDto
-import org.lynway.wms.core.network.PlaceContainerRequestDto
-import org.lynway.wms.core.network.UnnestContainerRequestDto
 import org.lynway.wms.feature.operation.LocationPickerSheet
-import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
+// 1. Связка с ViewModel и модальным окном выбора локации
 @Composable
 fun ContainerScreen(
     containerId: Int,
@@ -53,28 +43,69 @@ fun ContainerScreen(
     onOpenScanner: () -> Unit,
     onOpenChildContainer: (Int) -> Unit,
     onOpenItem: (Int) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    viewModel: ContainerViewModel = viewModel(
+        key = "container_$containerId",
+        factory = ContainerViewModel.provideFactory(containerId, container)
+    )
 ) {
-    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var details by remember { mutableStateOf<ContainerDetailsDto?>(null) }
-    var pickingAction by remember { mutableStateOf<String?>(null) }
+    val state = viewModel.uiState
+    val message = viewModel.snackbarMessage
 
-    fun reload() {
-        scope.launch {
-            runCatching { container.api.getContainerById(containerId).data }
-                .onSuccess { details = it }
-                .onFailure { snackbar.showSnackbar(it.message ?: "Ошибка загрузки") }
+    // Показываем Snackbar, когда ViewModel выставляет сообщение
+    LaunchedEffect(message) {
+        if (message != null) {
+            snackbar.showSnackbar(message)
+            viewModel.consumeSnackbar()
         }
     }
 
-    LaunchedEffect(containerId) { reload() }
+    ContainerContent(
+        state = state,
+        snackbarHostState = snackbar,
+        onEvent = viewModel::onEvent,
+        onOpenChildContainer = onOpenChildContainer,
+        onOpenItem = onOpenItem,
+        onBack = onBack
+    )
+
+    // Модальное окно выбора локации оставляем на уровне экрана,
+    // чтобы ContainerContent не зависел от AppContainer
+    if (state.pickingAction != null) {
+        LocationPickerSheet(
+            title = "Выберите место назначения",
+            container = container,
+            allowContainerTarget = false,
+            scannedCode = scannedCode,
+            onConsumeScannedCode = onConsumeScannedCode,
+            onOpenScanner = onOpenScanner,
+            onDismiss = { viewModel.onEvent(ContainerEvent.DismissPicking) },
+            onConfirm = { targetLoc, _ ->
+                viewModel.onEvent(ContainerEvent.ConfirmLocation(targetLoc))
+            }
+        )
+    }
+}
+
+// 2. Чистый UI (Stateless)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ContainerContent(
+    state: ContainerUiState,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onEvent: (ContainerEvent) -> Unit,
+    onOpenChildContainer: (Int) -> Unit,
+    onOpenItem: (Int) -> Unit,
+    onBack: () -> Unit
+) {
+    val details = state.details
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(details?.name?.ifBlank { "Контейнер #$containerId" } ?: "Контейнер #$containerId")
+                    Text(details?.name?.ifBlank { "Контейнер #${state.containerId}" } ?: "Контейнер #${state.containerId}")
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -83,7 +114,7 @@ fun ContainerScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) }
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -101,41 +132,27 @@ fun ContainerScreen(
                         loc.cellName,
                         loc.parentName
                     ).joinToString(" → ")
-                    Text(path, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = path,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (loc == null) {
-                        Button(onClick = { pickingAction = "place" }) {
+                        Button(onClick = { onEvent(ContainerEvent.StartPicking("place")) }) {
                             Text("Разместить на склад")
                         }
                     } else if (cnt.parentId != 0) {
-                        Button(onClick = { pickingAction = "unnest" }) {
+                        Button(onClick = { onEvent(ContainerEvent.StartPicking("unnest")) }) {
                             Text("Извлечь наружу")
                         }
                     } else {
-                        Button(onClick = { pickingAction = "move" }) {
+                        Button(onClick = { onEvent(ContainerEvent.StartPicking("move")) }) {
                             Text("Переместить тару")
                         }
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                val from = LocationDto(loc.whsId, loc.zoneId, loc.cellId)
-                                runCatching {
-                                    container.api.dispatchContainer(
-                                        UUID.randomUUID().toString(),
-                                        DispatchContainerRequestDto(
-                                            containerId = containerId,
-                                            from = from
-                                        )
-                                    )
-                                }.onSuccess {
-                                    snackbar.showSnackbar("Тара списана в отгрузку")
-                                    reload()
-                                }.onFailure {
-                                    snackbar.showSnackbar(it.message ?: "Ошибка списания")
-                                }
-                            }
-                        }) {
+                        OutlinedButton(onClick = { onEvent(ContainerEvent.DispatchContainer) }) {
                             Text("Отгрузить")
                         }
                     }
@@ -176,47 +193,17 @@ fun ContainerScreen(
             }
         }
     }
+}
 
-    pickingAction?.let { action ->
-        LocationPickerSheet(
-            title = "Выберите место назначения",
-            container = container,
-            allowContainerTarget = false,
-            scannedCode = scannedCode,
-            onConsumeScannedCode = onConsumeScannedCode,
-            onOpenScanner = onOpenScanner,
-            onDismiss = { pickingAction = null },
-            onConfirm = { targetLoc, _ ->
-                pickingAction = null
-                val loc = details?.location
-                scope.launch {
-                    runCatching {
-                        val key = UUID.randomUUID().toString()
-                        when (action) {
-                            "place" -> container.api.placeContainer(
-                                key,
-                                PlaceContainerRequestDto(containerId, targetLoc)
-                            )
-                            "unnest" -> container.api.unnestContainer(
-                                key,
-                                UnnestContainerRequestDto(containerId, targetLoc)
-                            )
-                            else -> {
-                                val from = LocationDto(loc!!.whsId, loc.zoneId, loc.cellId)
-                                container.api.moveContainer(
-                                    key,
-                                    MoveContainerRequestDto(containerId, from, targetLoc)
-                                )
-                            }
-                        }
-                    }.onSuccess {
-                        snackbar.showSnackbar("Выполнено")
-                        reload()
-                    }.onFailure {
-                        snackbar.showSnackbar(it.message ?: "Ошибка операции")
-                    }
-                }
-            }
-        )
-    }
+// 3. Превью (без сети и без LocationPickerSheet)
+@Preview(showBackground = true)
+@Composable
+private fun ContainerPreview() {
+    ContainerContent(
+        state = ContainerUiState(containerId = 105),
+        onEvent = {},
+        onOpenChildContainer = {},
+        onOpenItem = {},
+        onBack = {}
+    )
 }

@@ -1,7 +1,11 @@
 package org.lynway.wms.feature.auth
 
+import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -17,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.lynway.wms.core.di.AppContainer
 import org.lynway.wms.core.network.SystemInfoDto
+import org.lynway.wms.core.storage.ConnectionConfig
 import org.lynway.wms.core.ui.components.AppButton
 import org.lynway.wms.core.ui.components.ScanTextField
 
@@ -69,7 +74,12 @@ fun AuthContent(
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Настройки")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background, // цвет фона бара (или primary / surfaceVariant)
+                    titleContentColor = MaterialTheme.colorScheme.onBackground, // цвет заголовка
+                    actionIconContentColor = MaterialTheme.colorScheme.primary // цвет иконок справа
+                )
             )
         }
     ) { padding ->
@@ -97,24 +107,36 @@ fun AuthContent(
                 }
             }
 
-            AppButton(
-                onClick = { onOpenScanner("connect") },
-                modifier = Modifier
-                    .fillMaxWidth()
-            ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                //Text("Сканировать QR настройки", modifier = Modifier.padding(start = 8.dp))
-            }
-
             if (state.connection?.serverUrl.isNullOrBlank()) {
-                Text(
-                    text = "Отсканируйте QR-код подключения из админки или укажите URL сервера в настройках.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                OutlinedCard(
+                    modifier = Modifier
+                        .padding(10.dp)
+                ){
+                    Column(
+                        modifier = Modifier.padding(16.dp) // Вот это — внутренний отступ от рамки!
+                    ) {
+                        Text(
+                            text = "Отсутствуют данные для подключения к серверу.\n\nВ настройках укажите данные сервера или отсканируйте QR-код подключения.",
+
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ){
+                            AppButton(
+                                onClick = onOpenSettings
+                            ) {
+                                Text(text = "В настройки")
+                            }
+                        }
+                    }
+                }
             } else {
                 Text(
-                    text = "Сервер: ${state.connection.serverUrl}",
+                    text = "Выбранный сервер: ${state.connection.instanceName}",
+
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -136,7 +158,7 @@ fun AuthContent(
                             onClick = { onEvent(AuthEvent.LoginAnonymous) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Войти без авторизации")
+                            Text("Подключиться")
                         }
                     }
 
@@ -174,7 +196,6 @@ fun AuthContent(
 }
 
 // 3. Превью 1: Первый запуск (сервер еще не настроен)
-@Preview(showBackground = true)
 @Composable
 private fun AuthInitialPreview() {
     AuthContent(
@@ -186,19 +207,19 @@ private fun AuthInitialPreview() {
 }
 
 // 4. Превью 2: Сервер подключен, показана форма входа с логином и паролем
-@Preview(showBackground = false)
+@Preview(showBackground = true)
 @Composable
-private fun AuthLoginFormPreview() {
+private fun AuthLoginFormNoAuthPreview() {
     AuthContent(
         state = AuthUiState(
             systemInfo = SystemInfoDto(
                 instanceName = "Склад №1",
-                authMode = "password",
-                requirePassword = true,
-                audience = ""
+                authMode = "none",
+                connectUri = "http://192.168.8.179:8080"
             ),
-            loginInput = "operator_01",
-            passwordInput = "123456"
+            connection = ConnectionConfig(
+                serverUrl = "http://192.168.8.179:8080/and/very/very/long/path/to/my/server"
+            )
         ),
         onEvent = {},
         onOpenScanner = {},
@@ -207,16 +228,20 @@ private fun AuthLoginFormPreview() {
 }
 
 // 4. Превью 2: Сервер подключен, показана форма входа с логином и паролем
-@Preview(showBackground = false)
+@Preview(showBackground = true)
 @Composable
 private fun AuthLoginOnlyFormPreview() {
     AuthContent(
         state = AuthUiState(
             systemInfo = SystemInfoDto(
                 instanceName = "Склад №1",
-                authMode = "password",
+                authMode = "local",
                 requirePassword = false,
-                audience = ""
+                audience = "",
+                connectUri = "http://192.168.8.179:8080"
+            ),
+            connection = ConnectionConfig(
+                serverUrl = "http://192.168.8.179:8080/and/very/very/long/path/to/my/server"
             ),
             loginInput = "operator_01",
             passwordInput = "123456"

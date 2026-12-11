@@ -1,9 +1,11 @@
 package org.lynway.wms.feature.settings
 
 import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +29,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,8 +50,10 @@ import org.lynway.wms.core.storage.AppPreferences
 import org.lynway.wms.core.ui.components.AppButton
 import org.lynway.wms.core.ui.components.ScanTextField
 import org.lynway.wms.core.ui.theme.ThemeMode
+import org.lynway.wms.feature.details.item.ItemFormEvent
+import androidx.core.net.toUri
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
@@ -63,19 +69,19 @@ fun SettingsScreen(
     val connection by preferences.connectionFlow.collectAsState(initial = null)
 
     var newUrlInput by remember { mutableStateOf("") }
-    var parsedName by remember { mutableStateOf("") }
+    var newInstanceInput by remember { mutableStateOf("") }
     var parsedAud by remember { mutableStateOf("") }
 
     LaunchedEffect(scannedCode) {
         if (!scannedCode.isNullOrBlank()) {
             if (scannedCode.startsWith("wms://connect")) {
-                val uri = Uri.parse(scannedCode)
+                val uri = scannedCode.toUri()
                 newUrlInput = uri.getQueryParameter("url").orEmpty()
-                parsedName = uri.getQueryParameter("name").orEmpty()
+                newInstanceInput = uri.getQueryParameter("name").orEmpty()
                 parsedAud = uri.getQueryParameter("aud").orEmpty()
             } else {
                 newUrlInput = scannedCode
-                parsedName = ""
+                newInstanceInput = ""
                 parsedAud = ""
             }
             onConsumeScannedCode()
@@ -166,11 +172,18 @@ fun SettingsScreen(
             // 2. Добавление нового сервера
             Text("Добавить сервер", style = MaterialTheme.typography.titleSmall)
 
+            OutlinedTextField(
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                value = newInstanceInput,
+                onValueChange = { newInstanceInput = it },
+                label  = { Text("Наименование") },
+            )
+
             ScanTextField(
                 value = newUrlInput,
                 onValueChange = {
                     newUrlInput = it
-                    parsedName = ""
                     parsedAud = ""
                 },
                 label = "URL нового сервера или QR",
@@ -183,16 +196,15 @@ fun SettingsScreen(
                     scope.launch {
                         preferences.saveServerConfig(
                             url = newUrlInput,
-                            instanceName = parsedName,
+                            instanceName = newInstanceInput,
                             audience = parsedAud
                         )
                         newUrlInput = ""
-                        parsedName = ""
                         parsedAud = ""
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = newUrlInput.isNotBlank()
+                enabled = newUrlInput.isNotBlank() && newInstanceInput.isNotBlank()
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Text("Добавить и выбрать", modifier = Modifier.padding(start = 6.dp))

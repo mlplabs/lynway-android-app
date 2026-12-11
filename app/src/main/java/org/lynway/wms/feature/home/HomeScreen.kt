@@ -1,71 +1,31 @@
 package org.lynway.wms.feature.home
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.MoveToInbox
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Widgets
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.lynway.wms.core.di.AppContainer
-import org.lynway.wms.core.network.CreateContainerRequestDto
-import org.lynway.wms.core.network.ItemSuggestDto
 import org.lynway.wms.core.ui.components.AppButton
 import org.lynway.wms.core.ui.components.ScanTextField
 import org.lynway.wms.domain.home.EntityType
 import org.lynway.wms.domain.home.FeedEntry
-import retrofit2.HttpException
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.ui.graphics.Color
+import org.lynway.wms.feature.details.container.CreateContainerDialog
 
-@OptIn(ExperimentalMaterial3Api::class)
+// 1. Связка с ViewModel (вызов в NavHost остается без изменений)
 @Composable
 fun HomeScreen(
     container: AppContainer,
@@ -73,136 +33,79 @@ fun HomeScreen(
     onConsumeScannedCode: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onLoggedOut: () -> Unit = {},
     onOpenEntity: (EntityType, Int) -> Unit,
     onCreateNewItemFromCode: (String) -> Unit,
     onQuickReceive: () -> Unit,
-    onContainerCreated: (containerId: Int) -> Unit
+    onContainerCreated: (containerId: Int) -> Unit,
+    viewModel: HomeViewModel = viewModel(factory = HomeViewModel.provideFactory(container))
 ) {
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val connection by container.preferences.connectionFlow.collectAsState(initial = null)
-    val feedEntries by container.homeFeed.feedFlow.collectAsState(initial = emptyList())
-
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<ItemSuggestDto>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var isScanningApi by remember { mutableStateOf(false) }
-    var fabExpanded by remember { mutableStateOf(false) }
-
-    var showCreateContainerDialog by remember { mutableStateOf(false) }
-    var scanningForNewContainer by remember { mutableStateOf(false) }
-    var newContainerName by remember { mutableStateOf("") }
-    var isCreatingContainer by remember { mutableStateOf(false) }
-
-    LaunchedEffect(searchQuery) {
-        val q = searchQuery.trim()
-        if (q.length < 2) {
-            searchResults = emptyList()
-            return@LaunchedEffect
-        }
-        delay(300)
-        isSearching = true
-        runCatching { container.api.suggestItems(q).data }
-            .onSuccess { searchResults = it }
-            .onFailure { snackbarHostState.showSnackbar("Ошибка поиска: ${it.message}") }
-        isSearching = false
-    }
-
-    suspend fun handleCodeScan(code: String) {
-        isScanningApi = true
-        runCatching { container.api.scanCode(code).data }
-            .onSuccess { res ->
-                when (res.type.uppercase()) {
-                    "ITEM" -> {
-                        val found = res.item ?: res.items.firstOrNull()
-                        if (found != null) {
-                            container.homeFeed.recordEntry(
-                                FeedEntry(
-                                    "ITEM:${found.id}",
-                                    EntityType.ITEM,
-                                    found.id,
-                                    found.name,
-                                    listOfNotNull(found.sku, found.barcode).joinToString(" • ")
-                                )
-                            )
-                            onOpenEntity(EntityType.ITEM, found.id)
-                        } else {
-                            onCreateNewItemFromCode(code)
-                        }
-                    }
-                    "CONTAINER" -> {
-                        val cnt = res.container
-                        if (cnt != null) {
-                            container.homeFeed.recordEntry(
-                                FeedEntry(
-                                    "CONTAINER:${cnt.id}",
-                                    EntityType.CONTAINER,
-                                    cnt.id,
-                                    cnt.name.ifBlank { "Тара #${cnt.id}" },
-                                    cnt.location?.zoneName.orEmpty()
-                                )
-                            )
-                            onOpenEntity(EntityType.CONTAINER, cnt.id)
-                        } else {
-                            onCreateNewItemFromCode(code)
-                        }
-                    }
-                    "CELL" -> {
-                        val cell = res.cell
-                        if (cell != null) {
-                            container.homeFeed.recordEntry(
-                                FeedEntry(
-                                    "CELL:${cell.id}",
-                                    EntityType.CELL,
-                                    cell.id,
-                                    cell.name.ifBlank { "Ячейка #${cell.id}" },
-                                    "${cell.whsName} → ${cell.zoneName}".trim(' ', '→')
-                                )
-                            )
-                            onOpenEntity(EntityType.CELL, cell.id)
-                        } else {
-                            onCreateNewItemFromCode(code)
-                        }
-                    }
-                    else -> onCreateNewItemFromCode(code)
-                }
-            }
-            .onFailure { e ->
-                if (e is HttpException && e.code() == 404) {
-                    onCreateNewItemFromCode(code)
-                } else {
-                    snackbarHostState.showSnackbar("Ошибка сканирования: ${e.message}")
-                }
-            }
-        isScanningApi = false
-    }
+    val currentEffect = viewModel.effect
 
     LaunchedEffect(scannedCode) {
         if (!scannedCode.isNullOrBlank()) {
-            val code = scannedCode
             onConsumeScannedCode()
-            if (scanningForNewContainer) {
-                scanningForNewContainer = false
-                newContainerName = code
-                showCreateContainerDialog = true
-            } else {
-                scope.launch {
-                    handleCodeScan(code)
-                }
-            }
+            viewModel.onBarcodeScanned(scannedCode)
         }
     }
 
+    LaunchedEffect(currentEffect) {
+        val eff = currentEffect ?: return@LaunchedEffect
+        viewModel.consumeEffect()
+        when (eff) {
+            is HomeEffect.ShowSnackbar -> snackbarHostState.showSnackbar(eff.message)
+            is HomeEffect.OpenEntity -> onOpenEntity(eff.type, eff.id)
+            is HomeEffect.CreateNewItemFromCode -> onCreateNewItemFromCode(eff.code)
+            is HomeEffect.ContainerCreated -> onContainerCreated(eff.containerId)
+            HomeEffect.OpenScanner -> onOpenScanner()
+            HomeEffect.OpenAbout -> onOpenAbout()
+            HomeEffect.LoggedOut -> onLoggedOut()
+        }
+    }
+
+    HomeContent(
+        state = viewModel.uiState,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        onOpenSettings = onOpenSettings,
+        onOpenEntity = onOpenEntity,
+        onQuickReceive = onQuickReceive
+    )
+}
+
+// 2. Чистый UI (Stateless)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeContent(
+    state: HomeUiState,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onEvent: (HomeEvent) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEntity: (EntityType, Int) -> Unit,
+    onQuickReceive: () -> Unit
+) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(connection?.instanceName?.ifBlank { "Lynway WMS" } ?: "Lynway WMS")
+                    Text(
+                        text = "Lynway WMS: ${state.instanceName}",
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis)
                 },
                 actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Настройки")
-                    }
+                    HomeOverflowMenu(
+                        expanded = state.menuExpanded,
+                        isLoggedIn = state.isLoggedIn,
+                        userName = state.userName,
+                        onToggle = { onEvent(HomeEvent.ToggleMenu) },
+                        onDismiss = { onEvent(HomeEvent.DismissMenu) },
+                        onOpenSettings = onOpenSettings,
+                        onOpenAbout = { onEvent(HomeEvent.OpenAbout) },
+                        onLogout = { onEvent(HomeEvent.Logout) }
+                    )
                 }
             )
         },
@@ -213,7 +116,7 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (fabExpanded) {
+                if (state.fabExpanded) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -227,19 +130,11 @@ fun HomeScreen(
                                 text = "Новый контейнер",
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier
-                                    .clickable {
-                                        fabExpanded = false
-                                        newContainerName = ""
-                                        showCreateContainerDialog = true
-                                    }
+                                    .clickable { onEvent(HomeEvent.OpenCreateContainerDialog) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
-                        SmallFloatingActionButton(onClick = {
-                            fabExpanded = false
-                            newContainerName = ""
-                            showCreateContainerDialog = true
-                        }) {
+                        SmallFloatingActionButton(onClick = { onEvent(HomeEvent.OpenCreateContainerDialog) }) {
                             Icon(Icons.Default.Inventory2, contentDescription = null)
                         }
                     }
@@ -257,14 +152,14 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier
                                     .clickable {
-                                        fabExpanded = false
+                                        onEvent(HomeEvent.CollapseFab)
                                         onQuickReceive()
                                     }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                         SmallFloatingActionButton(onClick = {
-                            fabExpanded = false
+                            onEvent(HomeEvent.CollapseFab)
                             onQuickReceive()
                         }) {
                             Icon(Icons.Default.MoveToInbox, contentDescription = null)
@@ -276,44 +171,35 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SmallFloatingActionButton(onClick = { fabExpanded = !fabExpanded }) {
+                    SmallFloatingActionButton(onClick = { onEvent(HomeEvent.ToggleFab) }) {
                         Icon(
-                            if (fabExpanded) Icons.Default.Close else Icons.Default.Add,
+                            if (state.fabExpanded) Icons.Default.Close else Icons.Default.Add,
                             contentDescription = "Действия"
                         )
-                     }
-                    FloatingActionButton(onClick = {
-                        scanningForNewContainer = false
-                        onOpenScanner()
-                    }) {
+                    }
+                    FloatingActionButton(onClick = { onEvent(HomeEvent.OpenScannerForSearch) }) {
                         Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать")
                     }
                 }
             }
         }
-
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp)
-        ) {ScanTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            label = "Поиск товара или скан ШК",
-            placeholder = "Название, SKU, штрихкод или тег",
-            onScanClick = {
-                scanningForNewContainer = false
-                onOpenScanner()
-            },
-            onSubmit = { submitted ->
-                if (submitted.isNotBlank()) {
-                    scope.launch { handleCodeScan(submitted) }
-                }
-            }
-        )
-            if (isSearching || isScanningApi) {
+        ) {
+            ScanTextField(
+                value = state.searchQuery,
+                onValueChange = { onEvent(HomeEvent.SearchQueryChanged(it)) },
+                label = "Поиск товара или скан ШК",
+                placeholder = "Название, SKU, штрихкод или тег",
+                onScanClick = { onEvent(HomeEvent.OpenScannerForSearch) },
+                onSubmit = { onEvent(HomeEvent.SubmitSearch(it)) }
+            )
+
+            if (state.isSearching || state.isScanningApi) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,31 +208,19 @@ fun HomeScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            if (searchQuery.trim().length >= 2) {
+
+            if (state.searchQuery.trim().length >= 2) {
                 Text("Результаты поиска", style = MaterialTheme.typography.titleSmall)
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
-                    items(searchResults, key = { it.id }) { item ->
+                    items(state.searchResults, key = { it.id }) { item ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    scope.launch {
-                                        container.homeFeed.recordEntry(
-                                            FeedEntry(
-                                                "ITEM:${item.id}",
-                                                EntityType.ITEM,
-                                                item.id,
-                                                item.name,
-                                                listOfNotNull(item.sku, item.barcode).joinToString(" • ")
-                                            )
-                                        )
-                                        onOpenEntity(EntityType.ITEM, item.id)
-                                    }
-                                }
+                                .clickable { onEvent(HomeEvent.SelectSearchResult(item)) }
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
@@ -367,8 +241,7 @@ fun HomeScreen(
                                     )
                                 }
 
-                                if (item.tags.isNotEmpty()) {
-                                    val qNorm = searchQuery.trim().removePrefix("#").lowercase().replace('ё', 'е')
+                                if (item.tags.isNotEmpty()) {val qNorm = state.searchQuery.trim().removePrefix("#").lowercase().replace('ё', 'е')
                                     val orderedTags = if (qNorm.isNotEmpty()) {
                                         item.tags.sortedByDescending { tag ->
                                             tag.lowercase().replace('ё', 'е').contains(qNorm)
@@ -391,7 +264,7 @@ fun HomeScreen(
             } else {
                 Text("Недавние", style = MaterialTheme.typography.titleSmall)
                 Spacer(modifier = Modifier.height(8.dp))
-                if (feedEntries.isEmpty()) {
+                if (state.feedEntries.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = "Отсканируйте товар, тару или ячейку",
@@ -403,7 +276,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
-                        items(feedEntries, key = { it.id }) { entry ->
+                        items(state.feedEntries, key = { it.id }) { entry ->
                             FeedEntryCard(
                                 entry = entry,
                                 onClick = { onOpenEntity(entry.entityType, entry.entityId) }
@@ -414,79 +287,19 @@ fun HomeScreen(
             }
         }
     }
-
-    if (showCreateContainerDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!isCreatingContainer) showCreateContainerDialog = false },
-            title = { Text("Новый контейнер") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Укажите название или отсканируйте этикетку (можно оставить пустым для автоимени).",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    ScanTextField(
-                        value = newContainerName,
-                        onValueChange = { newContainerName = it },
-                        label = "Название / ШК тары",
-                        onScanClick = {
-                            showCreateContainerDialog = false
-                            scanningForNewContainer = true
-                            onOpenScanner()
-                        }
-                    )
-                }
-            },
-            confirmButton = {
-                AppButton(
-                    enabled = !isCreatingContainer,
-                    onClick = {
-                        scope.launch {
-                            isCreatingContainer = true
-                            runCatching {
-                                container.api.createContainer(
-                                    CreateContainerRequestDto(name = newContainerName.trim())
-                                ).data
-                            }.onSuccess { created ->
-                                isCreatingContainer = false
-                                showCreateContainerDialog = false
-                                container.homeFeed.recordEntry(
-                                    FeedEntry(
-                                        "CONTAINER:${created.id}",
-                                        EntityType.CONTAINER,
-                                        created.id,
-                                        created.name.ifBlank { "Тара #${created.id}" },
-                                        created.qrCode
-                                    )
-                                )
-                                snackbarHostState.showSnackbar(
-                                    "Создан контейнер: ${created.name.ifBlank { "#${created.id}" }}"
-                                )
-                                onContainerCreated(created.id)
-                            }.onFailure { e ->
-                                isCreatingContainer = false
-                                showCreateContainerDialog = false
-                                snackbarHostState.showSnackbar(
-                                    "Не удалось создать контейнер: ${e.message ?: "ошибка сервера"}"
-                                )
-                            }
-                        }
-                    }
-                ) {
-                    Text(if (isCreatingContainer) "Создание..." else "Создать")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isCreatingContainer,
-                    onClick = { showCreateContainerDialog = false }
-                ) {
-                    Text("Отмена")
-                }
-            }
+    if (state.showCreateContainerDialog) {
+        CreateContainerDialog(
+            name = state.newContainerName,
+            isCreating = state.isCreatingContainer,
+            onNameChange = { onEvent(HomeEvent.NewContainerNameChanged(it)) },
+            onScanClick = { onEvent(HomeEvent.ScanForNewContainer) },
+            onConfirm = { onEvent(HomeEvent.ConfirmCreateContainer) },
+            onDismiss = { onEvent(HomeEvent.DismissCreateContainerDialog) }
         )
     }
-}@Composable
+}
+
+@Composable
 private fun FeedEntryCard(entry: FeedEntry, onClick: () -> Unit) {
     val icon = when (entry.entityType) {
         EntityType.ITEM -> Icons.Default.Widgets
@@ -516,4 +329,85 @@ private fun FeedEntryCard(entry: FeedEntry, onClick: () -> Unit) {
             }
         }
     }
+}
+
+
+@Composable
+private fun HomeOverflowMenu(
+    expanded: Boolean,
+    isLoggedIn: Boolean,
+    userName: String,
+    onToggle: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onLogout: () -> Unit
+) {
+    Box {
+        IconButton(onClick = onToggle) {
+            Icon(Icons.Default.MoreVert, contentDescription = "Меню")
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss
+        ) {
+            DropdownMenuItem(
+                text = { Text("Настройки") },
+                leadingIcon = {
+                    Icon(Icons.Default.Settings, contentDescription = null)
+                },
+                onClick = {
+                    onDismiss()
+                    onOpenSettings()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("О приложении") },
+                leadingIcon = {
+                    Icon(Icons.Default.Info, contentDescription = null)
+                },
+                onClick = onOpenAbout
+            )
+            if (isLoggedIn) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = {
+                        val suffix = if (userName.isNotBlank()) " ($userName)" else ""
+                        Text("Выйти из аккаунта$suffix")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    onClick = onLogout
+                )
+            }
+        }
+    }
+}
+
+
+
+// 3. Превью с лентой недавних записей и раскрытым FAB-меню
+@Preview(showBackground = true)
+@Composable
+private fun HomePreview() {
+    HomeContent(
+        state = HomeUiState(
+            instanceName = "Склад №1",
+            fabExpanded = true,
+            feedEntries = listOf(
+                FeedEntry("ITEM:1", EntityType.ITEM, 1, "Саморез 4.2x75", "SM-4275 • 4601234567890"),
+                FeedEntry("CONTAINER:5", EntityType.CONTAINER, 5, "Паллета #5", "Зона приемки"),
+                FeedEntry("CELL:12", EntityType.CELL, 12, "A-01-02", "Основной склад → Зона хранения")
+            )
+        ),
+        onEvent = {},
+        onOpenSettings = {},
+        onOpenEntity = { _, _ -> },
+        onQuickReceive = {}
+    )
 }

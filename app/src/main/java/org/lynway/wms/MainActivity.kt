@@ -11,7 +11,9 @@ import androidx.navigation.compose.rememberNavController
 import org.lynway.wms.core.di.AppContainer
 import org.lynway.wms.core.ui.theme.LynwayTheme
 import org.lynway.wms.core.ui.theme.ThemeMode
+import org.lynway.wms.feature.about.AboutScreen
 import org.lynway.wms.feature.auth.AuthScreen
+import org.lynway.wms.feature.details.item.details.ItemDetailsScreen
 import org.lynway.wms.feature.scanner.ScannerScreen
 import org.lynway.wms.feature.settings.SettingsScreen
 import org.lynway.wms.feature.splash.SplashScreen
@@ -113,6 +115,12 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenScanner = { navController.navigate("scanner") },
                             onOpenSettings = { navController.navigate("settings") },
+                            onOpenAbout = { navController.navigate("about") },  // <-- Переход на экран About
+                            onLoggedOut = {
+                                navController.navigate("auth") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            },
                             onOpenEntity = { type, id ->
                                 when (type) {
                                     org.lynway.wms.domain.home.EntityType.ITEM -> navController.navigate("item/$id")
@@ -138,11 +146,13 @@ class MainActivity : ComponentActivity() {
                             .getStateFlow<String?>("scanned_code", null)
                             .collectAsState()
 
-                        org.lynway.wms.feature.details.ItemDetailsScreen(
+                        ItemDetailsScreen(
                             itemId = id,
                             container = container,
                             scannedCode = scannedCode,
-                            onConsumeScannedCode = { backStackEntry.savedStateHandle["scanned_code"] = null },
+                            onConsumeScannedCode = {
+                                backStackEntry.savedStateHandle["scanned_code"] = null
+                            },
                             onOpenScanner = { navController.navigate("scanner") },
                             onEditItem = { editId -> navController.navigate("item_form?baseId=$editId&edit=true") },
                             onCloneItem = { baseId -> navController.navigate("item_form?baseId=$baseId&edit=false") },
@@ -157,7 +167,7 @@ class MainActivity : ComponentActivity() {
                             .getStateFlow<String?>("scanned_code", null)
                             .collectAsState()
 
-                        org.lynway.wms.feature.details.ContainerScreen(
+                        org.lynway.wms.feature.details.container.ContainerScreen(
                             containerId = id,
                             container = container,
                             scannedCode = scannedCode,
@@ -171,7 +181,7 @@ class MainActivity : ComponentActivity() {
 
                     composable("cell/{id}") { backStackEntry ->
                         val id = backStackEntry.arguments?.getString("id")?.toIntOrNull() ?: 0
-                        org.lynway.wms.feature.details.CellScreen(
+                        org.lynway.wms.feature.details.cell.CellScreen(
                             cellId = id,
                             container = container,
                             onOpenContainer = { cntId -> navController.navigate("container/$cntId") },
@@ -187,7 +197,7 @@ class MainActivity : ComponentActivity() {
                             .getStateFlow<String?>("scanned_code", null)
                             .collectAsState()
 
-                        org.lynway.wms.feature.details.ItemFormScreen(
+                        org.lynway.wms.feature.details.item.ItemFormScreen(
                             container = container,
                             baseItemId = baseId,
                             isEdit = isEdit,
@@ -200,6 +210,12 @@ class MainActivity : ComponentActivity() {
                                     popUpTo("home")
                                 }
                             },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("about") {
+                        AboutScreen(
+                            appVersion = "v1.1 alpha",
                             onBack = { navController.popBackStack() }
                         )
                     }

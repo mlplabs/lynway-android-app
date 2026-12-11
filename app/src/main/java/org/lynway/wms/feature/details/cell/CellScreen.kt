@@ -1,4 +1,4 @@
-package org.lynway.wms.feature.details
+package org.lynway.wms.feature.details.cell
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,41 +19,48 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.lynway.wms.core.di.AppContainer
-import org.lynway.wms.core.network.CellDetailsDto
 
-@OptIn(ExperimentalMaterial3Api::class)
+// 1. Связка с ViewModel (для NavHost)
 @Composable
 fun CellScreen(
     cellId: Int,
     container: AppContainer,
     onOpenContainer: (Int) -> Unit,
     onOpenItem: (Int) -> Unit,
+    onBack: () -> Unit,
+    viewModel: CellViewModel = viewModel(
+        key = "cell_$cellId",
+        factory = CellViewModel.provideFactory(cellId, container)
+    )
+) {
+    CellContent(
+        state = viewModel.uiState,
+        onOpenContainer = onOpenContainer,
+        onOpenItem = onOpenItem,
+        onBack = onBack
+    )
+}
+
+// 2. Чистый UI (Stateless)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CellContent(
+    state: CellUiState,
+    onOpenContainer: (Int) -> Unit,
+    onOpenItem: (Int) -> Unit,
     onBack: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var cell by remember { mutableStateOf<CellDetailsDto?>(null) }
-
-    LaunchedEffect(cellId) {
-        scope.launch {
-            runCatching { container.api.getCellById(cellId).data }
-                .onSuccess { cell = it }
-        }
-    }
+    val cell = state.cell
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(cell?.name?.ifBlank { "Ячейка #$cellId" } ?: "Ячейка #$cellId") },
+                title = { Text(cell?.name?.ifBlank { "Ячейка #${state.cellId}" } ?: "Ячейка #${state.cellId}") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
@@ -112,4 +119,16 @@ fun CellScreen(
             }
         }
     }
+}
+
+// 3. Превью (заглушка без сети)
+@Preview(showBackground = true)
+@Composable
+private fun CellPreview() {
+    CellContent(
+        state = CellUiState(cellId = 42),
+        onOpenContainer = {},
+        onOpenItem = {},
+        onBack = {}
+    )
 }

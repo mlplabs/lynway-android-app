@@ -15,7 +15,7 @@ camerax = "1.4.0"
 mlkitBarcode = "17.3.0"
 splashscreen = "1.0.1"
 coil = "2.7.0"
-runtime = "1.13.1"
+uiText = "1.13.1"
 
 
 [libraries]
@@ -53,7 +53,7 @@ androidx-compose-foundation = { group = "androidx.compose.foundation", name = "f
 
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-androidx-compose-runtime = { group = "androidx.compose.runtime", name = "runtime", version.ref = "runtime" }
+androidx-compose-runtime = { group = "androidx.compose.runtime", name = "runtime" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
