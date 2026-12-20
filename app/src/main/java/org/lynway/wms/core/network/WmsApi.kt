@@ -25,7 +25,9 @@ data class SystemInfoDto(
     @SerialName("instance_name") val instanceName: String = "",
     val audience: String = "",
     @SerialName("carry_enabled") val carryEnabled: Boolean = false,
-    @SerialName("connect_uri") val connectUri: String = ""
+    @SerialName("connect_uri") val connectUri: String = "",
+    @SerialName("default_lang") val defaultLang: String = "",
+    @SerialName("default_theme") val defaultTheme: String = ""
 )
 
 @Serializable

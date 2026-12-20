@@ -17,6 +17,7 @@ import org.lynway.wms.core.network.SystemInfoDto
 import org.lynway.wms.core.storage.ConnectionConfig
 import org.lynway.wms.core.storage.ServerProfile
 import androidx.core.net.toUri
+import org.lynway.wms.core.FeatureFlags
 
 // 1. Снимок состояния экрана
 data class AuthUiState(
@@ -106,8 +107,13 @@ class AuthViewModel(
             val aud = uri.getQueryParameter("aud").orEmpty()
             if (url.isNotBlank()) {
                 viewModelScope.launch {
-                    container.preferences.saveServerConfig(url, name, aud)
-                    loadServerInfo()
+                    if (!container.preferences.saveServerConfig(url, name, aud)) {
+                        uiState = uiState.copy(
+                            errorMessage = "Достигнут лимит профилей (${FeatureFlags.COUNT_PROFILES_LIMIT})"
+                        )
+                    } else {
+                        loadServerInfo()
+                    }
                 }
             }
         } else {
@@ -122,7 +128,7 @@ class AuthViewModel(
                 uiState = uiState.copy(systemInfo = info)
                 if (info.instanceName.isNotBlank()) {
                     val currentUrl = container.preferences.getConnectionSync().serverUrl
-                    container.preferences.saveServerConfig(currentUrl, info.instanceName, info.audience)
+                    container.preferences.updateActiveProfileInfo(info.instanceName, info.audience)
                 }
             }
             .onFailure { e ->

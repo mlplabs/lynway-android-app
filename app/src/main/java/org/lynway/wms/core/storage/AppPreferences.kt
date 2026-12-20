@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.lynway.wms.core.FeatureFlags
 import org.lynway.wms.core.ui.theme.ThemeMode
 import java.util.UUID
 
@@ -135,9 +136,9 @@ class AppPreferences(private val context: Context) {
         instanceName: String = "",
         audience: String = "",
         forceNew: Boolean = false
-    ) {
+    ): Boolean {
         val cleanUrl = url.trim().trimEnd('/')
-        if (cleanUrl.isBlank()) return
+        if (cleanUrl.isBlank()) return false
 
         context.dataStore.edit { prefs ->
             val list = parseProfilesFromPrefs(prefs).toMutableList()
@@ -159,6 +160,10 @@ class AppPreferences(private val context: Context) {
                 )
                 old.id
             } else {
+                val limit = FeatureFlags.COUNT_PROFILES_LIMIT
+                if (limit > 0 && list.size >= limit) {
+                    return@edit // Прерываем сохранение, isSaved остаётся false
+                }
                 val created = ServerProfile(
                     serverUrl = cleanUrl,
                     instanceName = instanceName,
@@ -170,6 +175,24 @@ class AppPreferences(private val context: Context) {
 
             prefs[Keys.PROFILES_JSON] = json.encodeToString(list)
             prefs[Keys.ACTIVE_PROFILE_ID] = targetId
+        }
+
+        return true
+    }
+
+    suspend fun updateActiveProfileInfo(instanceName: String, audience: String) {
+        context.dataStore.edit { prefs ->
+            val activeId = prefs[Keys.ACTIVE_PROFILE_ID] ?: return@edit
+            val list = parseProfilesFromPrefs(prefs).toMutableList()
+            val idx = list.indexOfFirst { it.id == activeId }
+            if (idx >= 0) {
+                val old = list[idx]
+                list[idx] = old.copy(
+                    instanceName = instanceName.ifBlank { old.instanceName },
+                    audience = audience.ifBlank { old.audience }
+                )
+                prefs[Keys.PROFILES_JSON] = json.encodeToString(list)
+            }
         }
     }
 

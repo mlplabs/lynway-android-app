@@ -52,6 +52,7 @@ import org.lynway.wms.core.ui.components.ScanTextField
 import org.lynway.wms.core.ui.theme.ThemeMode
 import org.lynway.wms.feature.details.item.ItemFormEvent
 import androidx.core.net.toUri
+import org.lynway.wms.core.FeatureFlags
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -71,6 +72,9 @@ fun SettingsScreen(
     var newUrlInput by remember { mutableStateOf("") }
     var newInstanceInput by remember { mutableStateOf("") }
     var parsedAud by remember { mutableStateOf("") }
+
+    val limit = FeatureFlags.COUNT_PROFILES_LIMIT
+    val isLimitReached = limit > 0 && profiles.size >= limit
 
     LaunchedEffect(scannedCode) {
         if (!scannedCode.isNullOrBlank()) {
@@ -127,6 +131,9 @@ fun SettingsScreen(
                                 .clickable {
                                     scope.launch {
                                         preferences.selectProfile(profile.id)
+                                        if (profile.token.isBlank()) {
+                                            onLoggedOut() // у профиля нет токена — нужен логин
+                                        }
                                     }
                                 }
                         ) {
@@ -171,44 +178,89 @@ fun SettingsScreen(
 
             // 2. Добавление нового сервера
             Text("Добавить сервер", style = MaterialTheme.typography.titleSmall)
+            if (!isLimitReached) {
+                OutlinedTextField(
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    value = newInstanceInput,
+                    onValueChange = { newInstanceInput = it },
+                    label = { Text("Наименование") },
+                )
 
-            OutlinedTextField(
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                value = newInstanceInput,
-                onValueChange = { newInstanceInput = it },
-                label  = { Text("Наименование") },
-            )
+                ScanTextField(
+                    value = newUrlInput,
+                    onValueChange = {
+                        newUrlInput = it
+                        parsedAud = ""
+                    },
+                    label = "URL нового сервера или QR",
+                    placeholder = "http://127.0.0.1:8128",
+                    onScanClick = onOpenScanner
+                )
 
-            ScanTextField(
-                value = newUrlInput,
-                onValueChange = {
-                    newUrlInput = it
-                    parsedAud = ""
-                },
-                label = "URL нового сервера или QR",
-                placeholder = "http://192.168.1.10:8080",
-                onScanClick = onOpenScanner
-            )
-
-            AppButton(
-                onClick = {
-                    scope.launch {
+                AppButton(
+                    onClick = {
+                        scope.launch {
                         preferences.saveServerConfig(
                             url = newUrlInput,
                             instanceName = newInstanceInput,
-                            audience = parsedAud
+                            audience = parsedAud,
+                            forceNew = true
                         )
                         newUrlInput = ""
+                        newInstanceInput = "" // заодно очищаем и имя
                         parsedAud = ""
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = newUrlInput.isNotBlank() && newInstanceInput.isNotBlank()
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Text("Добавить и выбрать", modifier = Modifier.padding(start = 6.dp))
+                        onLoggedOut() // перекидываем на AuthScreen для входа в новый профиль
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = newUrlInput.isNotBlank() && newInstanceInput.isNotBlank()
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("Добавить и выбрать", modifier = Modifier.padding(start = 6.dp))
+                }
             }
+
+//            OutlinedTextField(
+//                singleLine = true,
+//                modifier = Modifier.fillMaxWidth(),
+//                value = newInstanceInput,
+//                onValueChange = { newInstanceInput = it },
+//                label  = { Text("Наименование") },
+//            )
+//
+//            ScanTextField(
+//                value = newUrlInput,
+//                onValueChange = {
+//                    newUrlInput = it
+//                    parsedAud = ""
+//                },
+//                label = "URL нового сервера или QR",
+//                placeholder = "http://127.0.0.1:8128",
+//                onScanClick = onOpenScanner
+//            )
+//
+//            AppButton(
+//                onClick = {
+//                    scope.launch {
+//                        preferences.saveServerConfig(
+//                            url = newUrlInput,
+//                            instanceName = newInstanceInput,
+//                            audience = parsedAud,
+//                            forceNew = true
+//                        )
+//                        newUrlInput = ""
+//                        newInstanceInput = "" // заодно очищаем и имя
+//                        parsedAud = ""
+//                        onLoggedOut() // перекидываем на AuthScreen для входа в новый профиль
+//                    }
+//                },
+//                modifier = Modifier.fillMaxWidth(),
+//                enabled = newUrlInput.isNotBlank() && newInstanceInput.isNotBlank()
+//            ) {
+//                Icon(Icons.Default.Add, contentDescription = null)
+//                Text("Добавить и выбрать", modifier = Modifier.padding(start = 6.dp))
+//            }
 
             HorizontalDivider()
 

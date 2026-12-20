@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
-    appVersion: String = "1.0.0 alpha",
+    appVersion: String = "0.0.10 alpha",
     onBack: () -> Unit
 ) {
     Scaffold(
