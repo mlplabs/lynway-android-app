@@ -53,6 +53,7 @@ import org.lynway.wms.core.ui.theme.ThemeMode
 import org.lynway.wms.feature.details.item.ItemFormEvent
 import androidx.core.net.toUri
 import org.lynway.wms.core.FeatureFlags
+import org.lynway.wms.core.utils.isValidWmsSignature
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -72,6 +73,7 @@ fun SettingsScreen(
     var newUrlInput by remember { mutableStateOf("") }
     var newInstanceInput by remember { mutableStateOf("") }
     var parsedAud by remember { mutableStateOf("") }
+    var scanError by remember { mutableStateOf<String?>(null) }
 
     val limit = FeatureFlags.COUNT_PROFILES_LIMIT
     val isLimitReached = limit > 0 && profiles.size >= limit
@@ -80,17 +82,26 @@ fun SettingsScreen(
         if (!scannedCode.isNullOrBlank()) {
             if (scannedCode.startsWith("wms://connect")) {
                 val uri = scannedCode.toUri()
-                newUrlInput = uri.getQueryParameter("url").orEmpty()
-                newInstanceInput = uri.getQueryParameter("name").orEmpty()
-                parsedAud = uri.getQueryParameter("aud").orEmpty()
+                val url = uri.getQueryParameter("url").orEmpty().trim()
+                val name = uri.getQueryParameter("name").orEmpty().trim()
+                val aud = uri.getQueryParameter("aud").orEmpty().trim()
+                val sig = uri.getQueryParameter("sig").orEmpty().trim()
+
+                if (isValidWmsSignature(url, name, aud, sig)) {
+                    newUrlInput = url
+                    newInstanceInput = name
+                    parsedAud = aud
+                    scanError = null // Сбрасываем старую ошибку при успешном скане
+                } else {
+                    scanError = "QR-код поврежден"
+                }
             } else {
-                newUrlInput = scannedCode
-                newInstanceInput = ""
-                parsedAud = ""
+                scanError = "Неверный формат QR-кода. Ожидается код подключения WMS"
             }
             onConsumeScannedCode()
         }
     }
+
 
     Scaffold(
         topBar = {
@@ -192,11 +203,21 @@ fun SettingsScreen(
                     onValueChange = {
                         newUrlInput = it
                         parsedAud = ""
+                        scanError = null
                     },
                     label = "URL нового сервера или QR",
                     placeholder = "http://127.0.0.1:8128",
-                    onScanClick = onOpenScanner
+                    onScanClick = onOpenScanner,
                 )
+
+                if (scanError != null) {
+                    Text(
+                        text = scanError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                    )
+                }
 
                 AppButton(
                     onClick = {
